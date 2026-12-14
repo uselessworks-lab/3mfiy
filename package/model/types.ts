@@ -194,6 +194,8 @@ export interface ReadLimits {
 export interface ReadOptions {
   limits?: ReadLimits;
   validation?: ValidationOptions;
+  /** Store validated mesh indices as Uint32Array for large editable documents. */
+  typedIndices?: boolean;
 }
 export interface ReadResult {
   document: Document;

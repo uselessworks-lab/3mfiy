@@ -82,6 +82,8 @@ Resources use the `ResourceNode → ObjectResourceNode / PropertyResourceNode` h
 
 `MeshGeometry` and `Transform3D` are immutable values. `MeshGeometry.fromBuffers()` handles interleaved buffers. `Transform3D.then()` composes row-vector transforms in application order. Reflected geometry swaps triangle winding and corner properties to retain orientation. `document.withProductionUUIDs(factory?)` returns an independent document, leaving the source unchanged even if the factory fails. Supply `meshPath` during creation for multiple model parts.
 
+Use `ThreeMFDocument.read(bytes, { typedIndices: true })` to keep validated triangle indices in `Uint32Array` buffers during editing. The default reader returns number arrays. Model parts of 1 MiB or more use ZIP compression level 1 by default. Set `compressionLevel` when writing to choose the level for all parts.
+
 ## Ownership and data boundaries
 
 - Document/model getters return live owned model/resource instances in copied arrays. Their methods edit that aggregate. Model paths and resource IDs cannot be reassigned through the public API.

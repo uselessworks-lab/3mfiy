@@ -60,7 +60,15 @@ export class ThreeMFDocument {
     bytes: Uint8Array | ArrayBuffer,
     options: ReadOptions = {},
   ): ThreeMFDocument {
-    return ThreeMFDocument.fromData(read3mf(bytes, options).document);
+    const { document } = read3mf(bytes, options);
+    // Narrow only after validation has ruled out fractional and out-of-range indices.
+    if (options.typedIndices) {
+      for (const model of document.models)
+        for (const resource of model.resources)
+          if (resource.kind === "object" && resource.mesh)
+            resource.mesh.indices = Uint32Array.from(resource.mesh.indices);
+    }
+    return ThreeMFDocument.fromData(document);
   }
   get rootPath(): string {
     return this.#root;

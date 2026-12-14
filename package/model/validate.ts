@@ -563,8 +563,12 @@ export class ModelValidator {
         rp,
         "Model meshes require at least four triangles",
       );
-    if (Array.from(mesh.positions).some((v) => !Number.isFinite(v)))
-      this.error("VERTEX", rp, "Vertex coordinates must be finite");
+    for (let i = 0; i < mesh.positions.length; i++) {
+      if (!Number.isFinite(mesh.positions[i])) {
+        this.error("VERTEX", rp, "Vertex coordinates must be finite");
+        break;
+      }
+    }
     let validIndices = true;
     for (const index of mesh.indices)
       if (!integer(index) || index >= n) {
@@ -669,20 +673,35 @@ export class ModelValidator {
     this.graph.set(r, []);
   }
   private validateTopology(mesh: Mesh, rp: string): void {
-    const edges = new Map<string, { count: number; balance: number }>();
+    const stride = mesh.positions.length / 3;
+    const numeric = Number.isSafeInteger(stride * stride);
+    // One signed visit per edge, then zero once the reverse edge has been seen.
+    // Retain paired entries so a third visit is always rejected.
+    const edges = new Map<number | string, number>();
+    let unmatched = 0;
     for (let i = 0; i < mesh.indices.length; i += 3) {
-      const t = [mesh.indices[i]!, mesh.indices[i + 1]!, mesh.indices[i + 2]!];
-      for (let j = 0; j < 3; j++) {
-        const a = t[j]!,
-          b = t[(j + 1) % 3]!,
-          key = a < b ? `${a}:${b}` : `${b}:${a}`;
-        const edge = edges.get(key) ?? { count: 0, balance: 0 };
-        edge.count++;
-        edge.balance += a < b ? 1 : -1;
-        edges.set(key, edge);
+      let a = mesh.indices[i + 2]!;
+      for (let j = i; j < i + 3; j++) {
+        const b = mesh.indices[j]!;
+        const lo = Math.min(a, b), hi = Math.max(a, b);
+        const key = numeric ? lo * stride + hi : `${lo}:${hi}`;
+        const direction = a < b ? 1 : -1;
+        const prior = edges.get(key);
+        if (prior === undefined) {
+          edges.set(key, direction);
+          unmatched++;
+        } else if (prior === -direction) {
+          edges.set(key, 0);
+          unmatched--;
+        } else {
+          unmatched = -1;
+          break;
+        }
+        a = b;
       }
+      if (unmatched < 0) break;
     }
-    if ([...edges.values()].some((e) => e.count !== 2 || e.balance !== 0))
+    if (unmatched !== 0)
       this.error(
         "MESH_TOPOLOGY",
         rp,

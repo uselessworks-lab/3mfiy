@@ -29,6 +29,7 @@ import {
   numberAttr,
   numbers,
   onlyChild,
+  parseNumber,
   parseXml,
   requiredAttr,
   XML_DECLARATION,
@@ -149,6 +150,32 @@ function readObject(
     },
   };
 }
+/** Exact plain triples emitted by serializeModel. Any other syntax goes through SAX. */
+function plainMesh(xml: string, start: number, remaining: number) {
+  if (!xml.startsWith("<vertices>", start)) return;
+  const vertex = /<vertex x="([-+.0-9eE]+)" y="([-+.0-9eE]+)" z="([-+.0-9eE]+)"\/>/y;
+  const triangle = /<triangle v1="([0-9]+)" v2="([0-9]+)" v3="([0-9]+)"\/>/y;
+  let offset = start + "<vertices>".length;
+  let leaves = 0;
+  const triples = (pattern: RegExp) => {
+    const values: number[] = [];
+    pattern.lastIndex = offset;
+    for (let match; (match = pattern.exec(xml)); ) {
+      if (++leaves > remaining) fail("XML_LIMIT", "XML complexity limit exceeded");
+      values.push(parseNumber(match[1]!), parseNumber(match[2]!), parseNumber(match[3]!));
+      offset = pattern.lastIndex;
+    }
+    return values;
+  };
+  const positions = triples(vertex);
+  const separator = "</vertices><triangles>";
+  if (!positions.length || !xml.startsWith(separator, offset)) return;
+  offset += separator.length;
+  const indices = triples(triangle);
+  if (!indices.length || !xml.startsWith("</triangles></mesh>", offset)) return;
+  return { positions, indices, end: offset + "</triangles>".length, leaves };
+}
+
 export function parseModel(
   xml: string,
   path: string,
@@ -215,6 +242,15 @@ export function parseModel(
       );
     }
     return false;
+  }, {
+    opening: "<mesh>",
+    consume(node, start, remaining) {
+      if (node.name !== "mesh" || node.uri !== NS.core) return;
+      const block = plainMesh(xml, start, remaining);
+      if (!block) return;
+      meshBuffers.set(node, { positions: block.positions, indices: block.indices });
+      return { end: block.end, leaves: block.leaves, containers: "<vertices/><triangles/>" };
+    },
   });
   if (root.local !== "model" || root.uri !== NS.core)
     fail("MODEL_NAMESPACE", "Not a Core 3MF model");
@@ -292,6 +328,21 @@ function writeMetadataGroup(items: readonly Metadata[] | undefined): string {
     ? element("metadatagroup", {}, writeMetadata(items))
     : "";
 }
+/** Flatten batches before allocating the complete XML for a large mesh. */
+function meshRows(length: number, row: (index: number) => string): string {
+  const chunks: string[] = [];
+  const rows: string[] = [];
+  for (let i = 0; i < length; i += 3) {
+    rows.push(row(i));
+    if (rows.length === 4096) {
+      chunks.push(rows.join(""));
+      rows.length = 0;
+    }
+  }
+  chunks.push(rows.join(""));
+  return chunks.join("");
+}
+
 export function serializeModel(model: Model): string {
   // Keep metadata QName prefixes, and allocate collision-free extension prefixes.
   const namespaces: Record<string, string> = { ...model.namespaces };
@@ -345,35 +396,30 @@ export function serializeModel(model: Model): string {
             .join(""),
         );
       else {
-        const mesh = r.mesh,
-          vertices: string[] = [],
-          triangles: string[] = [];
-        for (let i = 0; i < mesh.positions.length; i += 3)
-          vertices.push(
-            element("vertex", {
-              x: mesh.positions[i],
-              y: mesh.positions[i + 1],
-              z: mesh.positions[i + 2],
-            }),
-          );
-        for (let i = 0; i < mesh.indices.length; i += 3)
-          triangles.push(
-            element("triangle", {
-              v1: mesh.indices[i],
-              v2: mesh.indices[i + 1],
-              v3: mesh.indices[i + 2],
-              ...mesh.properties?.[i / 3],
-              paint_color: writeBambuPaint(
-                mesh.bambuTrianglePaint?.[i / 3] ??
-                  mesh.bambuTriangleColors?.[i / 3],
-              ),
-            }),
-          );
+        const mesh = r.mesh;
+        const vertices = mesh.positions;
+        const faces = mesh.indices;
+        // Numeric buffers have already passed the document validator.
+        const vertexXml = meshRows(vertices.length, i =>
+          `<vertex x="${vertices[i]}" y="${vertices[i + 1]}" z="${vertices[i + 2]}"/>`,
+        );
+        const decorated = mesh.properties || mesh.bambuTrianglePaint || mesh.bambuTriangleColors;
+        const triangleXml = meshRows(faces.length, i =>
+          decorated ? element("triangle", {
+            v1: faces[i],
+            v2: faces[i + 1],
+            v3: faces[i + 2],
+            ...mesh.properties?.[i / 3],
+            paint_color: writeBambuPaint(
+              mesh.bambuTrianglePaint?.[i / 3] ?? mesh.bambuTriangleColors?.[i / 3],
+            ),
+          }) : `<triangle v1="${faces[i]}" v2="${faces[i + 1]}" v3="${faces[i + 2]}"/>`,
+        );
         shape = element(
           "mesh",
           {},
-          element("vertices", {}, vertices.join("")) +
-            element("triangles", {}, triangles.join("")),
+          element("vertices", {}, vertexXml) +
+            element("triangles", {}, triangleXml),
         );
       }
       return element(

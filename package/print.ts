@@ -1,4 +1,5 @@
 import { ThreeMFDocument } from './domain/document.js';
+import { read3mf } from './opc/package.js';
 import { MeshGeometry, Transform3D } from './domain/geometry.js';
 import { BaseMaterialsResource, ComponentsResource, MeshResource } from './domain/resources.js';
 import { BambuProfile, BambuStudioProject, BambuPlate } from './adapters/bambu.js';
@@ -127,7 +128,7 @@ class PrintGraph {
         || value.indices.length < 3 || value.indices.length % 3
         || value.positions.some(v => !Number.isFinite(v)) || value.indices.some(i => i >= value.positions.length / 3))
         throw Error('Invalid triangle mesh.');
-      mesh = new MeshGeometry(Array.from(value.positions), Array.from(value.indices));
+      mesh = new MeshGeometry(value.positions, value.indices);
       this.meshes.set(part.geometryId, mesh);
     }
     if (!this.options.bakeTransforms) return mesh;
@@ -171,7 +172,8 @@ export class PrintWriter {
     else document = this.bambu(document, graph, signal);
     signal?.throwIfAborted();
     const bytes = document.write({ validation: { topology: true } });
-    ThreeMFDocument.read(bytes).assertValid();
+    // The OPC reader validates the entire serialized document. No editable clone is needed.
+    read3mf(bytes);
     return bytes;
   }
   private document(options: ThreeMfOptions): ThreeMFDocument {

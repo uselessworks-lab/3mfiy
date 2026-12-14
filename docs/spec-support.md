@@ -50,6 +50,7 @@ vendor 예외로 보존한다. Core 표준 metadata의 이름 규칙을 확대�
 - 지원 확장에서도 미구현 XML 요소/속성은 `UNSUPPORTED_MARKUP` 오류입니다. 선택 확장 XML까지 보존하는 범용 XML 편집기는 아닙니다.
 - 모델 이외의 첨부는 MIME과 relationships를 포함해 보존합니다. 외부 relationships는 URL만 보존하며 네트워크로 가져오지 않습니다.
 - 원본 XML 공백, comments, attribute 순서, 압축 바이트는 보존하지 않습니다. 숫자는 JS double 범위로 처리하고 쓰기 시 반올림하지 않습니다.
+- 기본 형식의 연속 정점·삼각형도 XML 노드 수와 깊이 제한에 포함합니다. `typedIndices`를 켜면 인덱스의 정수 범위와 정점 참조를 검증한 뒤 Uint32Array로 변환합니다.
 - UTF-8 XML만 지원합니다. Node.js 22+와 최신 브라우저의 TextEncoder/TextDecoder/typed arrays가 필요합니다. 기본 UUID 생성은 secure-context Web Crypto를 요구하며 factory를 주입할 수 있습니다.
 - ZIP64, 비 UTF-8 비 ASCII ZIP 이름, XML DTD/entities, streaming, async compression은 미지원입니다. 현재 ZIP/XML/geometry 전체를 메모리에 올립니다.
 - `printable`은 기존 슬라이서의 비표준 build item 속성으로 읽고 쓸 수 있습니다. vendor metadata는 실제 `BambuStudio:3mfVersion`처럼 숫자로 시작하는 local key도 수용합니다. 이 호환 처리를 완전한 XSD QName 검증으로 보지 않습니다.

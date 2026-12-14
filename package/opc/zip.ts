@@ -16,7 +16,7 @@ const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
 });
 function crc32(data: Uint8Array): number {
   let crc = 0xffffffff;
-  for (const byte of data) crc = crcTable[(crc ^ byte) & 255]! ^ (crc >>> 8);
+  for (let i = 0; i < data.length; i++) crc = crcTable[(crc ^ data[i]!) & 255]! ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
 /** Inspect the central directory before allocation; verify CRCs after extraction. ZIP64 is explicit unsupported. */
@@ -137,6 +137,9 @@ export function writeZip(
   const entries: Zippable = Object.create(null) as Zippable;
   // Fixed ZIP timestamp makes repeated writes deterministic. Dates belong in metadata.
   for (const [path, data] of [...parts].sort(([a], [b]) => a.localeCompare(b)))
-    entries[path.slice(1).replace(/%20/gi," ")] = [data, { mtime: new Date(1980, 0, 1) }];
-  return zipSync(entries, { level: options.compressionLevel ?? 6 });
+    entries[path.slice(1).replace(/%20/gi," ")] = [data, {
+      mtime: new Date(1980, 0, 1),
+      level: options.compressionLevel ?? (path.endsWith(".model") && data.length >= 1024 * 1024 ? 1 : 6),
+    }];
+  return zipSync(entries);
 }

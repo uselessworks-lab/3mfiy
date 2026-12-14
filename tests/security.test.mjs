@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { unzipSync, zipSync, strToU8, strFromU8 } from "fflate";
 import { read3mf, write3mf } from "../dist/opc/package.js";
-import { NS } from "../dist/index.js";
+import { NS, ThreeMFDocument } from "../dist/index.js";
 import { validateDocument } from "../dist/validate.js";
 import { basic } from "./fixtures.mjs";
 const rewrite = (fn) => {
@@ -68,10 +68,20 @@ test("DTD, malformed XML, namespaces and numeric coercion are rejected", () => {
       xml.replace("<model", '<!DOCTYPE model [<!ENTITY x "expanded">]><model'),
     (xml) => xml.replace('x="0"', 'x="NaN"'),
     (xml) => xml.replace('x="0"', 'x="0xFF"'),
+    (xml) => xml.replace('x="0"', 'x="1."'),
     (xml) => xml.replace("</model>", ""),
     (xml) => xml.replace(NS.core, "urn:not-core"),
   ])
     assert.throws(() => read3mf(editModel(mutate)));
+});
+test("typed triangle indices retain the archive validation boundary", () => {
+  const invalid = editModel(xml => xml.replace('v1="0"', 'v1="4294967296"'));
+  assert.throws(() => ThreeMFDocument.read(invalid, { typedIndices: true }), { code: "VALIDATION" });
+  const bytes = write3mf(basic());
+  const data = ThreeMFDocument.read(bytes, { typedIndices: true }).toData();
+  const indices = data.models[0].resources[1].mesh.indices;
+  assert.ok(indices instanceof Uint32Array);
+  assert.deepEqual([...indices], read3mf(bytes).document.models[0].resources[1].mesh.indices);
 });
 test("ZIP limits reject before extracting entries; corrupted CRCs fail", () => {
   const bytes = write3mf(basic());
@@ -141,6 +151,11 @@ test("Bambu picture directory ZIP spaces round-trip as encoded OPC URIs without 
   assert.throws(()=>read3mf(zipSync(files)),error=>error.code==='DUPLICATE_PART');
 });
 test("XML complexity limits are enforced", () => {
+  // The structural nodes fit, but the repeated numeric mesh leaves exceed this budget.
+  assert.throws(
+    () => read3mf(write3mf(basic()), { limits: { maxXmlNodes: 14 } }),
+    (e) => e.code === "XML_LIMIT",
+  );
   assert.throws(
     () => read3mf(write3mf(basic()), { limits: { maxXmlDepth: 2 } }),
     (e) => e.code === "XML_LIMIT",

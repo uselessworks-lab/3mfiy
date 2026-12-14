@@ -18,6 +18,11 @@ export function parseXml(
     parent?: XmlNode,
     grandparent?: XmlNode,
   ) => boolean | void,
+  batch?: {
+    opening: string;
+    consume(node: XmlNode, start: number, remaining: number):
+      { end: number; leaves: number; containers: string } | undefined;
+  },
 ): XmlNode {
   const parser = new SaxesParser({ xmlns: true });
   const stack: XmlNode[] = [];
@@ -66,7 +71,25 @@ export function parseXml(
       parent.children.pop();
   });
   try {
-    parser.write(xml).close();
+    let offset = 0;
+    // SAX establishes the container and namespace before accepting a run of
+    // plain numeric leaves. Comments, CDATA and processing instructions stay on SAX.
+    if (batch && !xml.includes("<!") && !xml.includes("<?", 1)) {
+      for (let index; (index = xml.indexOf(batch.opening, offset)) >= 0; ) {
+        const start = index + batch.opening.length;
+        parser.write(xml.slice(offset, start));
+        offset = start;
+        const parent = stack.at(-1);
+        if (!parent || stack.length + 1 >= (limits.maxXmlDepth ?? 64)) continue;
+        // Leave two container nodes (vertices and triangles) for SAX to count.
+        const block = batch.consume(parent, offset, (limits.maxXmlNodes ?? 5_000_000) - count - 2);
+        if (!block) continue;
+        count += block.leaves;
+        parser.write(block.containers);
+        offset = block.end;
+      }
+    }
+    parser.write(xml.slice(offset)).close();
   } catch (error) {
     if (error instanceof ThreeMFError) throw error;
     return fail("XML_PARSE", String(error));
@@ -121,6 +144,8 @@ export function attr(
   name: string,
   uri = "",
 ): string | undefined {
+  // Unprefixed XML attributes never inherit the default namespace.
+  if (uri === "") return node.attributeUris[name] === "" ? node.attributes[name] : undefined;
   return Object.entries(node.attributes).find(
     ([key]) =>
       key.split(":").at(-1) === name && node.attributeUris[key] === uri,
